@@ -1,0 +1,53 @@
+# Databricks Asset Bundle for YOLO Object Detection
+# See https://docs.databricks.com/dev-tools/bundles/index.html for documentation.
+
+bundle:
+  name: yolo_db
+  uuid: 4bce0f09-e62d-44a1-b9f9-99a72a43834e
+
+include:
+  - resources/*.yml
+
+# Variable declarations for catalog, schema, and model configuration
+variables:
+  catalog:
+    description: The Unity Catalog name to use
+  schema:
+    description: The schema name to use
+  dataset_name:
+    description: The name of the dataset folder in the datasets volume
+    default: utility-pole
+  model_name:
+    description: The name for the registered model in Unity Catalog
+    default: yolov8_detector
+
+targets:
+  dev:
+    # Development target uses 'mode: development' to create a development copy.
+    # - Deployed resources get prefixed with '[dev my_user_name]'
+    # - Any job schedules and triggers are paused by default.
+    # See https://docs.databricks.com/dev-tools/bundles/deployment-modes.html
+    mode: development
+    default: true
+    workspace:
+      host: https://adb-984752964297111.11.azuredatabricks.net
+    variables:
+      catalog: main
+      schema: dev
+      dataset_name: utility-pole
+      model_name: yolov8_detector_dev
+
+  prod:
+    mode: production
+    workspace:
+      host: https://adb-984752964297111.11.azuredatabricks.net
+      # Deploy to a specific path to ensure single copy
+      root_path: /Workspace/Users/scott.donohoo@databricks.com/.bundle/${bundle.name}/${bundle.target}
+    variables:
+      catalog: main
+      schema: object_detection
+      dataset_name: utility-pole
+      model_name: yolov8_detector
+    permissions:
+      - user_name: scott.donohoo@databricks.com
+        level: CAN_MANAGE

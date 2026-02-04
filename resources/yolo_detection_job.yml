@@ -1,0 +1,91 @@
+# YOLO Object Detection Job
+# This job orchestrates data preparation, model training, and batch inference.
+
+resources:
+  jobs:
+    yolo_detection_job:
+      name: yolo_detection_job
+
+      # Job parameters passed to all tasks
+      parameters:
+        - name: catalog
+          default: ${var.catalog}
+        - name: schema
+          default: ${var.schema}
+        - name: dataset_name
+          default: ${var.dataset_name}
+        - name: model_name
+          default: ${var.model_name}
+
+      tasks:
+        # Task 1: Data Preparation
+        # Validates dataset structure and creates necessary volumes
+        - task_key: data_prep
+          notebook_task:
+            notebook_path: ../src/yolo_detection/01_data_prep.py
+            base_parameters:
+              catalog: "{{job.parameters.catalog}}"
+              schema: "{{job.parameters.schema}}"
+              dataset_name: "{{job.parameters.dataset_name}}"
+          # Data prep doesn't need GPU - use smaller compute
+          new_cluster:
+            spark_version: "15.4.x-scala2.12"
+            num_workers: 0
+            node_type_id: "Standard_DS3_v2"
+            spark_conf:
+              spark.databricks.cluster.profile: singleNode
+              spark.master: "local[*, 4]"
+
+        # Task 2: Model Training
+        # Trains YOLO model with MLflow tracking and registers to Unity Catalog
+        - task_key: train_model
+          depends_on:
+            - task_key: data_prep
+          notebook_task:
+            notebook_path: ../src/yolo_detection/02_train_model.py
+            base_parameters:
+              catalog: "{{job.parameters.catalog}}"
+              schema: "{{job.parameters.schema}}"
+              dataset_name: "{{job.parameters.dataset_name}}"
+              model_name: "{{job.parameters.model_name}}"
+              epochs: "50"
+              batch_size: "8"
+              base_model: "yolov8l.pt"
+          # Training requires GPU
+          new_cluster:
+            spark_version: "15.4.x-gpu-ml-scala2.12"
+            num_workers: 0
+            node_type_id: "Standard_NC24ads_A100_v4"
+            spark_conf:
+              spark.databricks.cluster.profile: singleNode
+              spark.master: "local[*, 4]"
+
+        # Task 3: Batch Inference
+        # Runs inference on test images using the trained model
+        - task_key: batch_inference
+          depends_on:
+            - task_key: train_model
+          notebook_task:
+            notebook_path: ../src/yolo_detection/03_batch_inference.py
+            base_parameters:
+              catalog: "{{job.parameters.catalog}}"
+              schema: "{{job.parameters.schema}}"
+              dataset_name: "{{job.parameters.dataset_name}}"
+              model_name: "{{job.parameters.model_name}}"
+              model_alias: "Production"
+              num_workers: "3"
+              image_limit: "100"
+          # Inference benefits from GPU
+          new_cluster:
+            spark_version: "15.4.x-gpu-ml-scala2.12"
+            num_workers: 2
+            node_type_id: "Standard_NC6s_v3"
+            spark_conf:
+              spark.databricks.cluster.profile: serverless
+
+      # Email notifications (uncomment and configure as needed)
+      # email_notifications:
+      #   on_failure:
+      #     - your_email@example.com
+      #   on_success:
+      #     - your_email@example.com
